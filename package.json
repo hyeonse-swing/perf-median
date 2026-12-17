@@ -1,0 +1,89 @@
+{
+  "name": "@ihyeon/perf-median",
+  "version": "0.1.0",
+  "description": "Zero-server web performance median regression gate CLI and API: repeated Lighthouse runs, median/IQR stats, asset transfer breakdown, environment fingerprints, and Markdown/HTML diff reports.",
+  "license": "MIT",
+  "author": "Hyeonse Im",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyeonse-swing/perf-median.git"
+  },
+  "homepage": "https://github.com/hyeonse-swing/perf-median#readme",
+  "bugs": {
+    "url": "https://github.com/hyeonse-swing/perf-median/issues"
+  },
+  "keywords": [
+    "lighthouse",
+    "performance",
+    "core-web-vitals",
+    "median",
+    "regression",
+    "budget",
+    "ci",
+    "cli",
+    "web-performance"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/cjs/cjs.js",
+  "types": "./dist/cjs/cjs.d.ts",
+  "typesVersions": {
+    "*": {
+      "core": ["./dist/cjs/core/index.d.ts"]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/cjs.d.ts",
+        "default": "./dist/cjs/cjs.js"
+      }
+    },
+    "./core": {
+      "import": {
+        "types": "./dist/esm/core/index.d.ts",
+        "default": "./dist/esm/core/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/core/index.d.ts",
+        "default": "./dist/cjs/core/index.js"
+      }
+    }
+  },
+  "bin": {
+    "perf-median": "bin/perf-median.mjs"
+  },
+  "files": [
+    "bin/perf-median.mjs",
+    "dist",
+    "llms.txt",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": "^22.19.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test \"tests/*.test.mjs\"",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^13.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "5.9.3"
+  }
+}

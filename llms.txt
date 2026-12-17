@@ -1,0 +1,18 @@
+# @ihyeon/perf-median
+
+Zero-server web performance median regression gate CLI and dual ESM/CJS API.
+
+## CLI
+- `perf-median measure [--url <url> | --serve <dir>] [--path </route>] [--cmd <command>] [--runs 3] [--warmup 0] [--preset mobile|desktop] [--chrome-path <bin>] [--out <file.json>]`
+- `perf-median compare <baseline.json> <current.json> [--budget <budget.json>] [--format md|json|html] [--out <file>] [--fail-on-env-mismatch]`
+- `perf-median doctor [--chrome-path <bin>] [--json]`
+- Exit codes: `0` pass, `1` budget breach / runtime error, `2` invalid arguments.
+
+## JSON Schemas
+- `perf-median/report-1`: runs, median/min/max/p25/p75/iqr summary for Lighthouse scores, Core Web Vitals (FCP, LCP, TBT, CLS, Speed Index), resource transfer breakdown (total, script, stylesheet, font, image, media, document, other), and SHA-256 environment fingerprint.
+- `perf-median/budget-1`: absolute thresholds (`minPerformanceScore`, `maxLcpMs`, `maxTotalTransferKB`, ...) and regression delta thresholds (`maxPerformanceDrop`, `maxLcpDeltaMs`, `maxTotalTransferDeltaKB`, `maxScriptTransferDeltaKB`, ...).
+- `perf-median/comparison-1`: passed flag, environmentMatch, environmentWarnings, scores/vitals/transfer diffs, and budgetViolations.
+
+## Entrypoints
+- `@ihyeon/perf-median`: full API (`measureUrl`, `findChromeBinary`, `startStaticServer`, `startCommandServer`, `compareMeasurements`, `evaluateBudget`, `computeStats`, `renderMarkdownReport`, `renderHtmlReport`, ...)
+- `@ihyeon/perf-median/core`: zero-dependency pure stats, comparison, budget gate, and Markdown/HTML report renderers.

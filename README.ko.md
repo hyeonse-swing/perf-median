@@ -1,0 +1,39 @@
+# @ihyeon/perf-median
+
+별도 서버 없이 로컬 환경에서 Lighthouse를 N회 반복 측정해 **중앙값(Median)·분산(IQR)**, **리소스 유형별 초기 전송량 분해**, **실행 환경 지문 비교**, **예산 초과 회귀 게이트**를 수행하는 CLI 및 ESM/CJS 라이브러리입니다.
+
+> English documentation: [README.md](https://github.com/hyeonse-swing/perf-median/blob/main/README.md)
+
+## 핵심 특징
+
+- **반복 측정 중앙값 + IQR:** 단일 Lighthouse 측정의 CPU/네트워크 편차를 줄이기 위해 N회 반복 측정(선택 워밍업 포함) 후 모든 지표의 중앙값·최소·최대·IQR을 산출합니다.
+- **리소스 유형별 초기 전송량 분해:** `total`, `script`, `stylesheet`, `font`, `image`, `media`, `document`, `other` 바이트를 분리해 어떤 에셋이 무거워졌는지 바로 특정합니다.
+- **실행 환경 지문(Environment Fingerprint):** OS, CPU 코어 수, Chrome 버전, Lighthouse 버전, 프리셋, 경로를 기록해 서로 다른 조건의 결과를 비교할 때 명시적 경고를 표시합니다 (`--fail-on-env-mismatch`로 실패 처리 가능).
+- **0-서버 리포트 & CI 게이트:** `--serve ./out` 정적 서버 또는 `--cmd` 자동 기동·종료를 지원하며 PR 코멘트용 Markdown, JSON, 단일 파일 다크/라이트 HTML 리포트를 출력합니다. 예산 초과 시 종료 코드 `1`을 반환합니다.
+- **무의존성 `./core` 서브패스:** 통계·비교·예산·리포트 렌더링 로직은 `@ihyeon/perf-median/core`에서 Lighthouse 없이 독립적으로 불러올 수 있습니다.
+
+## 빠른 시작
+
+```bash
+# 1. Node 및 Chrome/Chromium 탐색 상태 확인
+npx -y @ihyeon/perf-median doctor
+
+# 2. 정적 빌드 결과물을 동일 조건으로 5회 측정
+npx -y @ihyeon/perf-median measure --serve ./out --runs 5 --warmup 1 --preset mobile --out ./perf-current.json
+
+# 3. 베이스라인과 비교 + 예산 검사 + HTML 리포트 생성
+npx -y @ihyeon/perf-median compare ./perf-baseline.json ./perf-current.json \
+  --budget ./perf-budget.json \
+  --format html \
+  --out ./perf-diff.html
+```
+
+## 호환성
+
+- **Node.js:** `^22.19.0 || ^24.0.0 || >=26.0.0`
+- **브라우저:** 시스템 Chrome/Chromium, `CHROME_PATH`, `--chrome-path`, 또는 Playwright 캐시 Chromium 자동 탐색
+- **모듈:** ESM (`import`) · CommonJS (`require`) · TypeScript `.d.ts` (`.` 및 `./core`)
+
+## 라이선스
+
+MIT © Hyeonse Im
