@@ -361,6 +361,31 @@ export function parseReportJson(raw: string): PerfReport {
   return parsed as PerfReport;
 }
 
+const NUMERIC_BUDGET_KEYS: readonly (keyof Omit<PerfBudget, 'schemaVersion'>)[] = [
+  'minPerformanceScore',
+  'minAccessibilityScore',
+  'minBestPracticesScore',
+  'maxFcpMs',
+  'maxLcpMs',
+  'maxTbtMs',
+  'maxCls',
+  'maxSpeedIndexMs',
+  'maxTotalTransferKB',
+  'maxScriptTransferKB',
+  'maxStylesheetTransferKB',
+  'maxFontTransferKB',
+  'maxImageTransferKB',
+  'maxMediaTransferKB',
+  'maxPerformanceDrop',
+  'maxFcpDeltaMs',
+  'maxLcpDeltaMs',
+  'maxTbtDeltaMs',
+  'maxClsDelta',
+  'maxTotalTransferDeltaKB',
+  'maxScriptTransferDeltaKB',
+  'maxImageTransferDeltaKB',
+];
+
 export function parseBudgetJson(raw: string): PerfBudget {
   const cleaned = raw.replace(/^\uFEFF/, '');
   let parsed: unknown;
@@ -375,6 +400,12 @@ export function parseBudgetJson(raw: string): PerfBudget {
   const obj = parsed as Record<string, unknown>;
   if (obj.schemaVersion !== undefined && obj.schemaVersion !== BUDGET_SCHEMA_VERSION) {
     throw new Error(`Unsupported budget schemaVersion "${String(obj.schemaVersion)}". Expected "${BUDGET_SCHEMA_VERSION}".`);
+  }
+  for (const key of NUMERIC_BUDGET_KEYS) {
+    const val = obj[key];
+    if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val))) {
+      throw new Error(`Invalid budget threshold "${key}": expected a finite number.`);
+    }
   }
   return parsed as PerfBudget;
 }
