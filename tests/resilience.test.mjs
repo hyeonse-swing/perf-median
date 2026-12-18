@@ -83,7 +83,7 @@ function makeReport(runs, envOverrides = {}) {
   };
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: '0.1.1',
+    toolVersion: '0.1.2',
     measuredAt: '2026-12-18T00:00:00.000Z',
     url: `http://127.0.0.1:4173${baseEnv.path}`,
     path: baseEnv.path,
@@ -359,22 +359,22 @@ test('malformed budget JSON and invalid CLI arguments return clear diagnostics a
   }
 });
 
-test('perf-median --version matches 0.1.1 and doctor --json emits valid JSON schema', async () => {
-  assert.equal(PACKAGE_VERSION, '0.1.1');
+test('perf-median --version matches 0.1.2 and doctor --json emits valid JSON schema', async () => {
+  assert.equal(PACKAGE_VERSION, '0.1.2');
 
   const vLong = await runCli(['--version']);
   assert.equal(vLong.code, 0);
-  assert.equal(vLong.stdout.trim(), '0.1.1');
+  assert.equal(vLong.stdout.trim(), '0.1.2');
   assert.equal(vLong.stderr, '');
 
   const vShort = await runCli(['-v']);
   assert.equal(vShort.code, 0);
-  assert.equal(vShort.stdout.trim(), '0.1.1');
+  assert.equal(vShort.stdout.trim(), '0.1.2');
 
   const doc = await runCli(['doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.package, '@ihyeon/perf-median');
-  assert.equal(report.version, '0.1.1');
+  assert.equal(report.version, '0.1.2');
   assert.equal(typeof report.node, 'string');
   assert.match(report.node, /^v\d+\.\d+\.\d+/);
   assert.equal(report.platform, `${process.platform}-${process.arch}`);

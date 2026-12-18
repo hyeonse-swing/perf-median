@@ -198,64 +198,65 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 
   let managedServer: StartedServer | undefined;
   let targetUrl: string;
-  if (options.serveDir) {
-    managedServer = await startStaticServer(options.serveDir);
-    const route = options.routePath ?? '/';
-    targetUrl = new URL(route.startsWith('/') ? route : `/${route}`, managedServer.origin).href;
-  } else {
-    targetUrl = options.url!;
-    if (options.cmd) {
-      managedServer = await startCommandServer(options.cmd, targetUrl, { timeoutMs: options.timeoutMs });
-    }
-  }
-
-  const parsedTarget = new URL(targetUrl);
-  const targetPath = `${parsedTarget.pathname}${parsedTarget.search}`;
-
-  const chromeLauncher = await dynamicImport<{
-    launch: (opts: Record<string, unknown>) => Promise<{ port: number; kill: () => Promise<void> | void }>;
-  }>('chrome-launcher');
-  const lhMod = await dynamicImport<{
-    default: (url: string, flags: Record<string, unknown>, config: Record<string, unknown>) => Promise<{ lhr: LhrLike } | undefined>;
-  }>('lighthouse');
-  const lighthouse = lhMod.default;
-  const lhConfig = buildLighthouseConfig(preset);
-
+  let targetPath: string;
   const runs: PerfRunSample[] = [];
   let browserUserAgent = '';
   let lighthouseVersion = 'unknown';
 
-  const runOnce = async (): Promise<LhrLike> => {
-    const chrome = await chromeLauncher.launch({
-      chromePath: discovery.chromePath,
-      chromeFlags: [
-        '--headless=new',
-        '--no-sandbox',
-        '--disable-gpu',
-        '--disable-dev-shm-usage',
-      ],
-      logLevel: 'error',
-    });
-    try {
-      const result = await lighthouse(
-        targetUrl,
-        {
-          port: chrome.port,
-          logLevel: 'error',
-          output: 'json',
-        },
-        lhConfig,
-      );
-      if (!result?.lhr) {
-        throw new Error('Lighthouse returned an empty report.');
-      }
-      return result.lhr;
-    } finally {
-      await chrome.kill();
-    }
-  };
-
   try {
+    if (options.serveDir) {
+      managedServer = await startStaticServer(options.serveDir);
+      const route = options.routePath ?? '/';
+      targetUrl = new URL(route.startsWith('/') ? route : `/${route}`, managedServer.origin).href;
+    } else {
+      targetUrl = options.url!;
+      if (options.cmd) {
+        managedServer = await startCommandServer(options.cmd, targetUrl, { timeoutMs: options.timeoutMs });
+      }
+    }
+
+    const parsedTarget = new URL(targetUrl);
+    targetPath = `${parsedTarget.pathname}${parsedTarget.search}`;
+
+    const chromeLauncher = await dynamicImport<{
+      launch: (opts: Record<string, unknown>) => Promise<{ port: number; kill: () => Promise<void> | void }>;
+    }>('chrome-launcher');
+    const lhMod = await dynamicImport<{
+      default: (url: string, flags: Record<string, unknown>, config: Record<string, unknown>) => Promise<{ lhr: LhrLike } | undefined>;
+    }>('lighthouse');
+    const lighthouse = lhMod.default;
+    const lhConfig = buildLighthouseConfig(preset);
+
+    const runOnce = async (): Promise<LhrLike> => {
+      const chrome = await chromeLauncher.launch({
+        chromePath: discovery.chromePath,
+        chromeFlags: [
+          '--headless=new',
+          '--no-sandbox',
+          '--disable-gpu',
+          '--disable-dev-shm-usage',
+        ],
+        logLevel: 'error',
+      });
+      try {
+        const result = await lighthouse(
+          targetUrl,
+          {
+            port: chrome.port,
+            logLevel: 'error',
+            output: 'json',
+          },
+          lhConfig,
+        );
+        if (!result?.lhr) {
+          throw new Error('Lighthouse returned an empty report.');
+        }
+        return result.lhr;
+      } finally {
+        await chrome.kill();
+      }
+    };
+
     for (let w = 0; w < warmupRuns; w++) {
       options.onProgress?.({ phase: 'warmup', index: w + 1, total: warmupRuns });
       await runOnce();
@@ -296,7 +297,7 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: options.toolVersion ?? '0.1.1',
+    toolVersion: options.toolVersion ?? '0.1.2',
     measuredAt: new Date().toISOString(),
     url: targetUrl,
     path: targetPath,

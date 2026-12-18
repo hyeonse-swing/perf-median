@@ -16,7 +16,7 @@ export function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 }
 
 export * from './core/index.js';
-export { findChromeBinary, type ChromeDiscovery } from './runner/chrome.js';
+export { findChromeBinary, type ChromeDiscovery, type FindChromeOptions } from './runner/chrome.js';
 export { extractRunSampleFromLhr, type MeasureOptions } from './runner/measure.js';
 export {
   startCommandServer,

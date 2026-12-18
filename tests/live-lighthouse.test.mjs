@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { findChromeBinary, REPORT_SCHEMA_VERSION } from '../dist/esm/index.js';
+import { aggregateRuns, computeStats, findChromeBinary, PACKAGE_VERSION, REPORT_SCHEMA_VERSION } from '../dist/esm/index.js';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -135,6 +136,90 @@ test('Live Lighthouse E2E detects transfer regression (exit 1) and passes after 
     const cmpJson = JSON.parse(passCmp.stdout);
     assert.equal(cmpJson.passed, true);
     assert.equal(cmpJson.environmentMatch, true);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+async function getFreePort() {
+  return await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(err => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+test('Live Lighthouse multi-run (--cmd + --runs 3 --warmup 1) computes accurate median/IQR and cleans up child server', async t => {
+  const discovery = await findChromeBinary();
+  if (!discovery.chromePath) {
+    t.skip('No Chrome/Chromium binary available in this environment.');
+    return;
+  }
+
+  const base = await mkdtemp(path.join(tmpdir(), 'perf-median-multirun-'));
+  try {
+    const port = await getFreePort();
+    const serverScript = path.join(base, 'app-server.mjs');
+    const outPath = path.join(base, 'multirun.json');
+    await writeFile(
+      serverScript,
+      `import http from 'node:http';
+const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Multi-run App</title></head><body><main><h1>Multi-run Fixture</h1><p>Stable response for median and IQR verification.</p></main></body></html>';
+const s = http.createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(html);
+});
+s.listen(${port}, '127.0.0.1');
+`,
+      'utf8',
+    );
+
+    const targetUrl = `http://127.0.0.1:${port}/`;
+    const res = await runCli([
+      'measure',
+      '--url',
+      targetUrl,
+      '--cmd',
+      `"${process.execPath}" "${serverScript}"`,
+      '--runs',
+      '3',
+      '--warmup',
+      '1',
+      '--preset',
+      'desktop',
+      '--out',
+      outPath,
+    ]);
+    assert.equal(res.code, 0, `multi-run measure failed: ${res.stderr}`);
+    assert.match(res.stderr, /warmup 1\/1/);
+    assert.match(res.stderr, /run 3\/3/);
+
+    const report = JSON.parse(await readFile(outPath, 'utf8'));
+    assert.equal(report.schemaVersion, REPORT_SCHEMA_VERSION);
+    assert.equal(report.toolVersion, PACKAGE_VERSION);
+    assert.equal(report.runsRequested, 3);
+    assert.equal(report.warmupRuns, 1);
+    assert.equal(report.runs.length, 3);
+    assert.deepEqual(
+      report.runs.map(r => r.index),
+      [1, 2, 3],
+    );
+
+    // Verify summary median and IQR match direct computeStats & aggregateRuns over the 3 samples
+    const expectedPerf = computeStats(report.runs.map(r => r.scores.performance), 1);
+    const expectedLcp = computeStats(report.runs.map(r => r.vitals.lcpMs), 1);
+    const expectedTransfer = computeStats(report.runs.map(r => r.transferBytes.total), 0);
+    assert.deepEqual(report.summary.scores.performance, expectedPerf);
+    assert.deepEqual(report.summary.vitals.lcpMs, expectedLcp);
+    assert.deepEqual(report.summary.transferBytes.total, expectedTransfer);
+    assert.deepEqual(report.summary, aggregateRuns(report.runs));
+
+    // Verify --cmd server was cleanly terminated after measurement finished
+    await assert.rejects(() => fetch(targetUrl), /fetch failed|ECONNREFUSED|socket/i);
   } finally {
     await rm(base, { recursive: true, force: true });
   }

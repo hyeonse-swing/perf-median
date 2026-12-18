@@ -110,12 +110,15 @@ function htmlMetricRows(items: readonly MetricComparison[]): string {
             ? 'pill--fail'
             : 'pill--neutral';
       return `<tr>
-  <td class="cell-label">${escapeHtml(item.label)}</td>
+  <th scope="row" class="cell-label">${escapeHtml(item.label)}</th>
   <td class="cell-num">${escapeHtml(formatMetricValue(item.baseline.median, item.unit))}<span class="cell-sub">IQR ${escapeHtml(formatMetricValue(item.baseline.iqr, item.unit))}</span></td>
   <td class="cell-num">${escapeHtml(formatMetricValue(item.current.median, item.unit))}<span class="cell-sub">IQR ${escapeHtml(formatMetricValue(item.current.iqr, item.unit))}</span></td>
-  <td class="cell-bars" aria-hidden="true">
-    <div class="bar-track"><div class="bar bar--base" style="width:${basePct.toFixed(1)}%"></div></div>
-    <div class="bar-track"><div class="bar bar--cur bar--${item.direction}" style="width:${curPct.toFixed(1)}%"></div></div>
+  <td class="cell-bars">
+    <span class="sr-only">${escapeHtml(item.direction)}</span>
+    <div class="bars" aria-hidden="true">
+      <div class="bar-track"><div class="bar bar--base" style="width:${basePct.toFixed(1)}%"></div></div>
+      <div class="bar-track"><div class="bar bar--cur bar--${item.direction}" style="width:${curPct.toFixed(1)}%"></div></div>
+    </div>
   </td>
   <td class="cell-num"><span class="pill ${toneClass}">${escapeHtml(formatMetricDelta(item))}</span></td>
 </tr>`;
@@ -128,15 +131,15 @@ export function renderHtmlReport(comparison: PerfComparison): string {
   const statusClass = comparison.passed ? 'badge--pass' : 'badge--fail';
 
   const envBlock = comparison.environmentWarnings.length
-    ? `<section class="panel panel--warn">
-<h2>Environment Warnings</h2>
+    ? `<section class="panel panel--warn" aria-labelledby="heading-env-warnings">
+<h2 id="heading-env-warnings">Environment Warnings</h2>
 <ul>${comparison.environmentWarnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
 </section>`
     : '';
 
   const violationsBlock = comparison.budgetViolations.length
-    ? `<section class="panel panel--fail">
-<h2>Budget Violations (${comparison.budgetViolations.length})</h2>
+    ? `<section class="panel panel--fail" aria-labelledby="heading-budget-violations">
+<h2 id="heading-budget-violations">Budget Violations (${comparison.budgetViolations.length})</h2>
 <ul>${comparison.budgetViolations.map(v => `<li><strong>${escapeHtml(v.metric)}</strong> (${escapeHtml(v.kind)}): ${escapeHtml(v.message)}</li>`).join('')}</ul>
 </section>`
     : '';
@@ -146,20 +149,21 @@ export function renderHtmlReport(comparison: PerfComparison): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>@ihyeon/perf-median Report — ${statusText}</title>
 <style>
   :root {
     --hds-paper: #faf9f6;
     --hds-surface: #ffffff;
     --hds-ink: #161614;
-    --hds-muted: #5a5a55;
+    --hds-muted: #52524d;
     --hds-line: #e4e2dc;
     --hds-accent: #1d4ed8;
-    --hds-pass: #15803d;
+    --hds-pass: #166534;
     --hds-pass-bg: #dcfce7;
-    --hds-fail: #b91c1c;
+    --hds-fail: #991b1b;
     --hds-fail-bg: #fee2e2;
-    --hds-warn: #92400e;
+    --hds-warn: #854d0e;
     --hds-warn-bg: #fef3c7;
     --hds-radius: 10px;
   }
@@ -168,15 +172,15 @@ export function renderHtmlReport(comparison: PerfComparison): string {
       --hds-paper: #111110;
       --hds-surface: #1b1b19;
       --hds-ink: #f3f2ee;
-      --hds-muted: #a1a19a;
+      --hds-muted: #b0b0a8;
       --hds-line: #2d2d29;
       --hds-accent: #60a5fa;
-      --hds-pass: #4ade80;
-      --hds-pass-bg: #14532d;
-      --hds-fail: #f87171;
-      --hds-fail-bg: #7f1d1d;
-      --hds-warn: #fbbf24;
-      --hds-warn-bg: #78350f;
+      --hds-pass: #86efac;
+      --hds-pass-bg: #123c24;
+      --hds-fail: #fca5a5;
+      --hds-fail-bg: #4c1111;
+      --hds-warn: #fde68a;
+      --hds-warn-bg: #4a2508;
     }
   }
   * { box-sizing: border-box; }
@@ -188,7 +192,19 @@ export function renderHtmlReport(comparison: PerfComparison): string {
     color: var(--hds-ink);
     line-height: 1.5;
   }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 20px; }
+  .main { display: grid; gap: 20px; }
   header {
     display: flex;
     flex-wrap: wrap;
@@ -222,7 +238,8 @@ export function renderHtmlReport(comparison: PerfComparison): string {
   .panel--fail { border-color: var(--hds-fail); }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { padding: 10px 8px; border-bottom: 1px solid var(--hds-line); text-align: left; font-size: 0.9rem; }
-  th { color: var(--hds-muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  thead th { color: var(--hds-muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  tbody th.cell-label { color: var(--hds-ink); font-weight: 500; text-transform: none; font-size: 0.9rem; letter-spacing: normal; }
   .cell-num { text-align: right; white-space: nowrap; }
   .cell-sub { display: block; color: var(--hds-muted); font-size: 0.75rem; }
   .cell-bars { width: 180px; }
@@ -246,31 +263,36 @@ export function renderHtmlReport(comparison: PerfComparison): string {
       <h1>@ihyeon/perf-median Comparison Report</h1>
       <p class="meta">Baseline: ${escapeHtml(comparison.baseline.path)} (${escapeHtml(comparison.baseline.preset)}, ${comparison.baseline.runs} runs) · Current: ${escapeHtml(comparison.current.path)} (${escapeHtml(comparison.current.preset)}, ${comparison.current.runs} runs)</p>
     </div>
-    <span class="badge ${statusClass}">${statusText}</span>
+    <span class="badge ${statusClass}" role="status">${statusText}</span>
   </header>
-  ${envBlock}
-  ${violationsBlock}
-  <section class="panel">
-    <h2>Lighthouse Scores (Median)</h2>
-    <table>
-      <thead><tr><th>Metric</th><th class="cell-num">Baseline</th><th class="cell-num">Current</th><th>Before / After</th><th class="cell-num">Delta</th></tr></thead>
-      <tbody>${htmlMetricRows(comparison.scores)}</tbody>
-    </table>
-  </section>
-  <section class="panel">
-    <h2>Core Web Vitals (Median)</h2>
-    <table>
-      <thead><tr><th>Metric</th><th class="cell-num">Baseline</th><th class="cell-num">Current</th><th>Before / After</th><th class="cell-num">Delta</th></tr></thead>
-      <tbody>${htmlMetricRows(comparison.vitals)}</tbody>
-    </table>
-  </section>
-  <section class="panel">
-    <h2>Initial Transfer Breakdown (Median)</h2>
-    <table>
-      <thead><tr><th>Resource</th><th class="cell-num">Baseline</th><th class="cell-num">Current</th><th>Before / After</th><th class="cell-num">Delta</th></tr></thead>
-      <tbody>${htmlMetricRows(comparison.transfer)}</tbody>
-    </table>
-  </section>
+  <main class="main">
+    ${envBlock}
+    ${violationsBlock}
+    <section class="panel" aria-labelledby="heading-scores">
+      <h2 id="heading-scores">Lighthouse Scores (Median)</h2>
+      <table>
+        <caption class="sr-only">Lighthouse median scores comparison</caption>
+        <thead><tr><th scope="col">Metric</th><th scope="col" class="cell-num">Baseline</th><th scope="col" class="cell-num">Current</th><th scope="col">Before / After</th><th scope="col" class="cell-num">Delta</th></tr></thead>
+        <tbody>${htmlMetricRows(comparison.scores)}</tbody>
+      </table>
+    </section>
+    <section class="panel" aria-labelledby="heading-vitals">
+      <h2 id="heading-vitals">Core Web Vitals (Median)</h2>
+      <table>
+        <caption class="sr-only">Core Web Vitals median comparison</caption>
+        <thead><tr><th scope="col">Metric</th><th scope="col" class="cell-num">Baseline</th><th scope="col" class="cell-num">Current</th><th scope="col">Before / After</th><th scope="col" class="cell-num">Delta</th></tr></thead>
+        <tbody>${htmlMetricRows(comparison.vitals)}</tbody>
+      </table>
+    </section>
+    <section class="panel" aria-labelledby="heading-transfer">
+      <h2 id="heading-transfer">Initial Transfer Breakdown (Median)</h2>
+      <table>
+        <caption class="sr-only">Initial transfer size breakdown comparison</caption>
+        <thead><tr><th scope="col">Resource</th><th scope="col" class="cell-num">Baseline</th><th scope="col" class="cell-num">Current</th><th scope="col">Before / After</th><th scope="col" class="cell-num">Delta</th></tr></thead>
+        <tbody>${htmlMetricRows(comparison.transfer)}</tbody>
+      </table>
+    </section>
+  </main>
   <footer>Generated by @ihyeon/perf-median · ${escapeHtml(comparison.comparedAt)}</footer>
 </div>
 </body>

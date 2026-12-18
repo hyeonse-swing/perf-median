@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -11,6 +12,7 @@ import {
   computeEnvironmentFingerprint,
   PACKAGE_VERSION,
   REPORT_SCHEMA_VERSION,
+  startCommandServer,
   startStaticServer,
 } from '../dist/esm/index.js';
 
@@ -33,13 +35,37 @@ async function runCli(args) {
   }
 }
 
-test('startStaticServer serves static files with MIME types and blocks traversal', async () => {
+async function getFreePort() {
+  return await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(err => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+test('startStaticServer serves static files on ephemeral port, blocks traversal, and closes cleanly', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'perf-median-srv-'));
   await writeFile(path.join(dir, 'index.html'), '<h1>Hello</h1>', 'utf8');
   await writeFile(path.join(dir, 'app.js'), 'console.log(1);', 'utf8');
 
   const srv = await startStaticServer(dir);
+  let closed = false;
   try {
+    assert.match(srv.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+
     const htmlRes = await fetch(`${srv.origin}/`);
     assert.equal(htmlRes.status, 200);
     assert.match(htmlRes.headers.get('content-type') ?? '', /text\/html/);
@@ -51,8 +77,118 @@ test('startStaticServer serves static files with MIME types and blocks traversal
 
     const missingRes = await fetch(`${srv.origin}/missing.txt`);
     assert.equal(missingRes.status, 404);
-  } finally {
+
+    // Close cleanly (must also close keep-alive sockets promptly and be idempotent)
+    const closeStart = Date.now();
     await srv.close();
+    await srv.close();
+    closed = true;
+    assert.ok(Date.now() - closeStart < 2_000, 'Expected static server to close promptly without hanging on keep-alive sockets');
+
+    await assert.rejects(() => fetch(`${srv.origin}/`), /fetch failed|ECONNREFUSED|socket/i);
+  } finally {
+    if (!closed) await srv.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('startCommandServer detects readiness, terminates child tree cleanly, and fails fast on early exit or timeout', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'perf-median-cmd-srv-'));
+  try {
+    // 1. Normal lifecycle: spawn real HTTP server, verify readiness, and confirm process termination on close()
+    const port = await getFreePort();
+    const pidFile = path.join(dir, 'server.pid');
+    const serverScript = path.join(dir, 'server.mjs');
+    await writeFile(
+      serverScript,
+      `import { writeFileSync } from 'node:fs';
+import http from 'node:http';
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid), 'utf8');
+const s = http.createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><html lang="en"><head><title>OK</title></head><body><main><h1>Ready</h1></main></body></html>');
+});
+s.listen(${port}, '127.0.0.1');
+`,
+      'utf8',
+    );
+
+    const readyUrl = `http://127.0.0.1:${port}/`;
+    const started = await startCommandServer(`"${process.execPath}" "${serverScript}"`, readyUrl, {
+      cwd: dir,
+      timeoutMs: 10_000,
+    });
+    try {
+      assert.equal(started.origin, `http://127.0.0.1:${port}`);
+      const res = await fetch(readyUrl);
+      assert.equal(res.status, 200);
+      assert.match(await res.text(), /Ready/);
+    } finally {
+      await started.close();
+      await started.close();
+    }
+
+    const childPid = Number((await readFile(pidFile, 'utf8')).trim());
+    assert.ok(Number.isInteger(childPid) && childPid > 0);
+    await assert.rejects(() => fetch(readyUrl), /fetch failed|ECONNREFUSED|socket/i);
+    // Give the OS a brief moment to reap the terminated child PID if needed
+    for (let i = 0; i < 15 && isProcessAlive(childPid); i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(isProcessAlive(childPid), false, `Expected server child PID ${childPid} to be terminated`);
+
+    // 2. Early non-zero exit must fail fast with descriptive error (code + stderr)
+    const crashScript = path.join(dir, 'crash.mjs');
+    await writeFile(
+      crashScript,
+      `process.stderr.write('boom: failed to bind\\n');\nprocess.exit(42);\n`,
+      'utf8',
+    );
+    const deadPort = await getFreePort();
+    const crashStart = Date.now();
+    await assert.rejects(
+      () =>
+        startCommandServer(`"${process.execPath}" "${crashScript}"`, `http://127.0.0.1:${deadPort}/`, {
+          cwd: dir,
+          timeoutMs: 15_000,
+        }),
+      err => {
+        assert.match(err.message, /exited early with code 42/);
+        assert.match(err.message, /boom: failed to bind/);
+        return true;
+      },
+    );
+    assert.ok(
+      Date.now() - crashStart < 5_000,
+      `Expected early non-zero exit to fail fast, took ${Date.now() - crashStart}ms`,
+    );
+
+    // 3. Readiness timeout must cleanly terminate the silent child process
+    const silentPidFile = path.join(dir, 'silent.pid');
+    const silentScript = path.join(dir, 'silent.mjs');
+    await writeFile(
+      silentScript,
+      `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(silentPidFile)}, String(process.pid), 'utf8');
+setInterval(() => {}, 10_000);
+`,
+      'utf8',
+    );
+    const silentPort = await getFreePort();
+    await assert.rejects(
+      () =>
+        startCommandServer(`"${process.execPath}" "${silentScript}"`, `http://127.0.0.1:${silentPort}/`, {
+          cwd: dir,
+          timeoutMs: 800,
+        }),
+      /Timed out waiting for/,
+    );
+    const silentPid = Number((await readFile(silentPidFile, 'utf8')).trim());
+    for (let i = 0; i < 15 && isProcessAlive(silentPid); i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(isProcessAlive(silentPid), false, `Expected timed-out child PID ${silentPid} to be terminated`);
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

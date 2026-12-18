@@ -50,7 +50,7 @@ function makeReport(runs, envOverrides = {}) {
   };
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: '0.1.1',
+    toolVersion: '0.1.2',
     measuredAt: '2026-12-17T00:00:00.000Z',
     url: `http://127.0.0.1:4173${baseEnv.path}`,
     path: baseEnv.path,

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -107,30 +107,102 @@ export async function startStaticServer(rootDir: string): Promise<StartedServer>
 
   const address = server.address() as AddressInfo;
   const origin = `http://127.0.0.1:${address.port}`;
+  let closePromise: Promise<void> | null = null;
 
   return {
     origin,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close(err => (err ? reject(err) : resolve()));
-      }),
+    close: () => {
+      if (!closePromise) {
+        closePromise = new Promise<void>((resolve, reject) => {
+          server.close(err => (err ? reject(err) : resolve()));
+          server.closeAllConnections?.();
+        });
+      }
+      return closePromise;
+    },
   };
 }
 
-export async function waitForUrlReady(url: string, timeoutMs = 30_000): Promise<void> {
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function waitForUrlReady(
+  url: string,
+  timeoutMs = 30_000,
+  options: { signal?: AbortSignal; pollIntervalMs?: number } = {},
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  const pollIntervalMs = options.pollIntervalMs ?? 200;
   let lastError = 'No response';
   while (Date.now() < deadline) {
+    if (options.signal?.aborted) {
+      throw new Error(`Aborted waiting for ${url} to become ready.`);
+    }
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2_500) });
+      const timeoutSignal = AbortSignal.timeout(Math.min(2_500, Math.max(250, deadline - Date.now())));
+      const fetchSignal = options.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
+      const res = await fetch(url, { signal: fetchSignal });
+      await res.body?.cancel().catch(() => {});
       if (res.status < 500) return;
       lastError = `HTTP ${res.status}`;
     } catch (error) {
+      if (options.signal?.aborted) {
+        throw new Error(`Aborted waiting for ${url} to become ready.`);
+      }
       lastError = error instanceof Error ? error.message : String(error);
     }
-    await new Promise(resolve => setTimeout(resolve, 350));
+    await sleepAbortable(pollIntervalMs, options.signal);
   }
   throw new Error(`Timed out waiting for ${url} to become ready (${lastError}).`);
+}
+
+function signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform === 'win32') {
+    if (child.pid) {
+      execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {
+        if (child.exitCode === null) {
+          try {
+            child.kill();
+          } catch {
+            // Process already exited
+          }
+        }
+      });
+      return;
+    }
+    try {
+      child.kill();
+    } catch {
+      // Process already exited
+    }
+    return;
+  }
+
+  if (child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fallback to direct child signal if process group already ended
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch {
+    // Process already exited
+  }
 }
 
 export async function startCommandServer(
@@ -138,35 +210,93 @@ export async function startCommandServer(
   readyUrl: string,
   options: { cwd?: string; timeoutMs?: number } = {},
 ): Promise<StartedServer> {
+  const parsed = new URL(readyUrl);
   const child: ChildProcess = spawn(command, {
     cwd: options.cwd ?? process.cwd(),
     shell: true,
-    stdio: 'ignore',
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
 
+  let stderrBuf = '';
+  const MAX_STDERR = 2048;
+  child.stderr?.on('data', (chunk: Buffer | string) => {
+    if (stderrBuf.length < MAX_STDERR) {
+      stderrBuf += chunk.toString();
+      if (stderrBuf.length > MAX_STDERR) {
+        stderrBuf = stderrBuf.slice(0, MAX_STDERR);
+      }
+    }
+  });
+
+  const readyAbort = new AbortController();
+  let exited = false;
+  let earlyExit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
+  let spawnError: Error | null = null;
+
+  child.once('error', err => {
+    spawnError = err;
+    exited = true;
+    readyAbort.abort();
+  });
+
+  child.once('exit', (code, signal) => {
+    exited = true;
+    earlyExit = { code, signal };
+    readyAbort.abort();
+  });
+
+  let closePromise: Promise<void> | null = null;
   const killChild = async () => {
-    if (child.exitCode !== null || child.killed) return;
-    child.kill('SIGTERM');
-    await new Promise<void>(resolve => {
-      const timer = setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGKILL');
-        resolve();
-      }, 3_000);
-      child.once('exit', () => {
-        clearTimeout(timer);
-        resolve();
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      child.stderr?.destroy();
+      if (exited || child.exitCode !== null || child.signalCode !== null) return;
+
+      await new Promise<void>(resolve => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(forceTimer);
+          clearTimeout(giveUpTimer);
+          resolve();
+        };
+
+        child.once('exit', finish);
+        signalProcessTree(child, 'SIGTERM');
+
+        const forceTimer = setTimeout(() => {
+          if (!exited && child.exitCode === null) {
+            signalProcessTree(child, 'SIGKILL');
+          }
+        }, 2_500);
+
+        const giveUpTimer = setTimeout(finish, 4_000);
       });
-    });
+    })();
+    return closePromise;
   };
 
   try {
-    await waitForUrlReady(readyUrl, options.timeoutMs ?? 30_000);
+    await waitForUrlReady(readyUrl, options.timeoutMs ?? 30_000, { signal: readyAbort.signal });
   } catch (error) {
+    const exitBeforeKill = earlyExit as { code: number | null; signal: NodeJS.Signals | null } | null;
+    const spawnErrBeforeKill = spawnError as Error | null;
     await killChild();
+    if (spawnErrBeforeKill) {
+      throw new Error(`Server command failed to start: ${spawnErrBeforeKill.message}`);
+    }
+    if (exitBeforeKill) {
+      const { code, signal } = exitBeforeKill;
+      const exitDesc = code !== null ? `code ${code}` : `signal ${signal ?? 'unknown'}`;
+      const trimmedStderr = stderrBuf.trim();
+      const stderrNote = trimmedStderr ? ` Stderr: ${trimmedStderr}` : '';
+      throw new Error(`Server command exited early with ${exitDesc} before ${readyUrl} became ready.${stderrNote}`);
+    }
     throw error;
   }
 
-  const parsed = new URL(readyUrl);
   return {
     origin: parsed.origin,
     close: killChild,
