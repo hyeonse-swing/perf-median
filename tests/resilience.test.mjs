@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -310,6 +310,12 @@ test('malformed budget JSON and invalid CLI arguments return clear diagnostics a
     assert.equal(typeErr.code, 1);
     assert.match(typeErr.stderr, /Comparison failed: Invalid budget threshold "maxLcpMs"/);
 
+    await writeFile(badTypeBudget, JSON.stringify({ minPerformanceScore: 50, maxLCPMs: 1 }));
+    const typo = await runCli(['compare', validReport, validReport, '--budget', badTypeBudget, '--format', 'json']);
+    assert.equal(typo.code, 1);
+    assert.equal(typo.stdout, '');
+    assert.match(typo.stderr, /Unknown budget key "maxLCPMs".*maxLcpMs/);
+
     const missingBudgetErr = await runCli([
       'compare',
       validReport,
@@ -359,22 +365,23 @@ test('malformed budget JSON and invalid CLI arguments return clear diagnostics a
   }
 });
 
-test('perf-median --version matches 0.1.2 and doctor --json emits valid JSON schema', async () => {
-  assert.equal(PACKAGE_VERSION, '0.1.2');
+test('perf-median --version matches the manifest and doctor --json emits valid JSON schema', async () => {
+  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'));
+  assert.equal(PACKAGE_VERSION, manifest.version);
 
   const vLong = await runCli(['--version']);
   assert.equal(vLong.code, 0);
-  assert.equal(vLong.stdout.trim(), '0.1.2');
+  assert.equal(vLong.stdout.trim(), manifest.version);
   assert.equal(vLong.stderr, '');
 
   const vShort = await runCli(['-v']);
   assert.equal(vShort.code, 0);
-  assert.equal(vShort.stdout.trim(), '0.1.2');
+  assert.equal(vShort.stdout.trim(), manifest.version);
 
   const doc = await runCli(['doctor', '--json']);
   const report = JSON.parse(doc.stdout);
   assert.equal(report.package, '@ihyeon/perf-median');
-  assert.equal(report.version, '0.1.2');
+  assert.equal(report.version, manifest.version);
   assert.equal(typeof report.node, 'string');
   assert.match(report.node, /^v\d+\.\d+\.\d+/);
   assert.equal(report.platform, `${process.platform}-${process.arch}`);

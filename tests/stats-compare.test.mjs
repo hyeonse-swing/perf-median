@@ -150,6 +150,21 @@ test('parseReportJson and parseBudgetJson handle UTF-8 BOM and reject invalid sc
   assert.throws(() => parseBudgetJson('{"schemaVersion":"wrong"}'), /Unsupported budget schemaVersion/);
 });
 
+test('unknown budget keys cannot silently disable a threshold in JSON or direct API calls', () => {
+  const report = makeReport([makeSample(1)]);
+  const typo = { schemaVersion: 'perf-median/budget-1', maxLCPMs: 1 };
+  const diagnostic = /Unknown budget key "maxLCPMs".*maxLcpMs/;
+  assert.throws(() => parseBudgetJson(JSON.stringify(typo)), diagnostic);
+  assert.throws(() => evaluateBudget(report, report, typo), diagnostic);
+  assert.throws(() => compareMeasurements(report, report, {
+    budget: { minPerformanceScore: 50, maxLCPMs: 1 },
+  }), diagnostic);
+  assert.throws(() => parseBudgetJson('{"unexpected":1}'), /Unknown budget key "unexpected"/);
+  const valid = parseBudgetJson('{"schemaVersion":"perf-median/budget-1","maxLcpMs":1}');
+  assert.equal(evaluateBudget(report, report, valid).length, 1);
+  assert.deepEqual(parseBudgetJson('{"maxLcpMs":0}'), { maxLcpMs: 0 });
+});
+
 test('extractRunSampleFromLhr extracts scores, vitals, and resource transfer breakdown', () => {
   const sample = extractRunSampleFromLhr(
     {

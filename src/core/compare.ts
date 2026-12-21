@@ -103,6 +103,7 @@ export function evaluateBudget(
   current: PerfReport,
   budget: PerfBudget,
 ): BudgetViolation[] {
+  assertBudget(budget);
   const violations: BudgetViolation[] = [];
   const cs = current.summary;
   const bs = baseline.summary;
@@ -394,6 +395,11 @@ export function parseBudgetJson(raw: string): PerfBudget {
   } catch (error) {
     throw new Error(`Invalid perf-median budget JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
+  assertBudget(parsed);
+  return parsed;
+}
+
+function assertBudget(parsed: unknown): asserts parsed is PerfBudget {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('perf-median budget must be a JSON object.');
   }
@@ -401,11 +407,16 @@ export function parseBudgetJson(raw: string): PerfBudget {
   if (obj.schemaVersion !== undefined && obj.schemaVersion !== BUDGET_SCHEMA_VERSION) {
     throw new Error(`Unsupported budget schemaVersion "${String(obj.schemaVersion)}". Expected "${BUDGET_SCHEMA_VERSION}".`);
   }
-  for (const key of NUMERIC_BUDGET_KEYS) {
+  for (const key of Object.keys(obj)) {
+    if (key === 'schemaVersion') continue;
+    if (!NUMERIC_BUDGET_KEYS.some(name => name === key)) {
+      const match = NUMERIC_BUDGET_KEYS.find(name => name.toLowerCase() === key.toLowerCase());
+      const hint = match ? ` Did you mean "${match}"?` : '';
+      throw new Error(`Unknown budget key ${JSON.stringify(key)}.${hint}`);
+    }
     const val = obj[key];
     if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val))) {
       throw new Error(`Invalid budget threshold "${key}": expected a finite number.`);
     }
   }
-  return parsed as PerfBudget;
 }

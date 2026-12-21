@@ -28,6 +28,8 @@ npx -y @ihyeon/perf-median compare ./perf-baseline.json ./perf-current.json \
   --out ./perf-diff.html
 ```
 
+예산 키는 대소문자를 구분합니다. 알 수 없는 키가 있으면 `compare`는 보고서를 쓰기 전에 종료 코드 `1`을 반환합니다. 예를 들어 `maxLCPMs`를 입력하면 `maxLcpMs`를 제안합니다. API도 예산을 읽거나 평가할 때 알 수 없는 키를 거절합니다.
+
 ## 호환성
 
 - **Node.js:** `^22.19.0 || ^24.0.0 || >=26.0.0`
