@@ -131,7 +131,8 @@ export interface BudgetViolation {
   metric: string;
   kind: 'absolute' | 'delta';
   limit: number;
-  actual: number;
+  /** Null when the budget requires a measurement that the report lacks. */
+  actual: number | null;
   unit: string;
   message: string;
 }

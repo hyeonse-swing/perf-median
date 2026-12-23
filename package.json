@@ -1,6 +1,6 @@
 {
   "name": "@ihyeon/perf-median",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Zero-server web performance median regression gate CLI and API: repeated Lighthouse runs, median/IQR stats, asset transfer breakdown, environment fingerprints, and Markdown/HTML diff reports.",
   "license": "MIT",
   "author": "Hyeonse Im",

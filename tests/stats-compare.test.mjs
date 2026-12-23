@@ -165,6 +165,32 @@ test('unknown budget keys cannot silently disable a threshold in JSON or direct 
   assert.deepEqual(parseBudgetJson('{"maxLcpMs":0}'), { maxLcpMs: 0 });
 });
 
+test('configured minimum for an unmeasured optional score fails the comparison', () => {
+  const report = makeReport([makeSample(1, { scores: { accessibility: null, bestPractices: null } })]);
+  const cmp = compareMeasurements(report, report, { budget: { minAccessibilityScore: 90, minBestPracticesScore: 90 } });
+  assert.equal(cmp.passed, false);
+  assert.deepEqual(cmp.budgetViolations.map(v => [v.metric, v.actual]), [
+    ['accessibility', null],
+    ['bestPractices', null],
+  ]);
+  assert.match(cmp.budgetViolations[0].message, /accessibility median was not measured/);
+  assert.equal(compareMeasurements(report, report, { budget: { minPerformanceScore: 90 } }).passed, true);
+});
+
+test('reports with missing required medians or a zero LCP are rejected by CLI parsing and the comparison API', () => {
+  const valid = makeReport([makeSample(1, { vitals: { tbtMs: 0, cls: 0 } })]);
+  const unknownLcp = structuredClone(valid);
+  delete unknownLcp.summary.vitals.lcpMs.median;
+  const budget = { maxLcpMs: 1 };
+  assert.throws(() => parseReportJson(JSON.stringify(unknownLcp)), /summary\.vitals\.lcpMs\.median/);
+  assert.throws(() => compareMeasurements(valid, unknownLcp, { budget }), /summary\.vitals\.lcpMs\.median/);
+
+  const priorZero = makeReport([makeSample(1, { vitals: { lcpMs: 0 } })]);
+  assert.throws(() => parseReportJson(JSON.stringify(priorZero)), /lcpMs\.median must be a positive finite number/);
+  assert.throws(() => evaluateBudget(valid, priorZero, budget), /lcpMs\.median must be a positive finite number/);
+  assert.deepEqual(evaluateBudget(valid, valid, { maxTbtMs: 0, maxCls: 0 }), []);
+});
+
 test('extractRunSampleFromLhr extracts scores, vitals, and resource transfer breakdown', () => {
   const sample = extractRunSampleFromLhr(
     {
@@ -202,4 +228,34 @@ test('extractRunSampleFromLhr extracts scores, vitals, and resource transfer bre
   assert.equal(sample.vitals.lcpMs, 912.6);
   assert.equal(sample.transferBytes.total, 512000);
   assert.equal(sample.transferBytes.font, 75000);
+});
+
+test('Lighthouse errors and missing measurements never become zero, while measured zeros are preserved', () => {
+  const lhr = {
+    categories: { performance: { score: 0.94 } },
+    audits: {
+      'first-contentful-paint': { numericValue: 410 },
+      'largest-contentful-paint': { numericValue: 920 },
+      'total-blocking-time': { numericValue: 0 },
+      'cumulative-layout-shift': { numericValue: 0 },
+      'speed-index': { numericValue: 720 },
+      'network-requests': { details: { items: [] } },
+    },
+  };
+  const measured = extractRunSampleFromLhr(lhr, 1);
+  assert.equal(measured.vitals.tbtMs, 0);
+  assert.equal(measured.vitals.cls, 0);
+  assert.equal(measured.transferBytes.total, 0);
+  assert.equal(measured.scores.accessibility, null);
+
+  const missedPaint = structuredClone(lhr);
+  missedPaint.audits['largest-contentful-paint'] = { scoreDisplayMode: 'error', errorMessage: 'NO_LCP' };
+  assert.throws(() => extractRunSampleFromLhr(missedPaint, 1), /largest-contentful-paint.*NO_LCP/);
+  missedPaint.audits['largest-contentful-paint'].numericValue = 0;
+  assert.throws(() => extractRunSampleFromLhr(missedPaint, 1), /largest-contentful-paint.*NO_LCP/);
+
+  delete lhr.audits['network-requests'];
+  assert.throws(() => extractRunSampleFromLhr(lhr, 1), /did not measure transfer bytes/);
+  delete lhr.audits['total-blocking-time'];
+  assert.throws(() => extractRunSampleFromLhr(lhr, 1), /did not measure "total-blocking-time"/);
 });

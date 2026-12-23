@@ -104,6 +104,8 @@ export function evaluateBudget(
   budget: PerfBudget,
 ): BudgetViolation[] {
   assertBudget(budget);
+  assertReportMeasurements(baseline);
+  assertReportMeasurements(current);
   const violations: BudgetViolation[] = [];
   const cs = current.summary;
   const bs = baseline.summary;
@@ -114,7 +116,18 @@ export function evaluateBudget(
     actual: number | null | undefined,
     unit: string,
   ) => {
-    if (limit === undefined || actual === null || actual === undefined) return;
+    if (limit === undefined) return;
+    if (typeof actual !== 'number' || !Number.isFinite(actual)) {
+      violations.push({
+        metric,
+        kind: 'absolute',
+        limit,
+        actual: null,
+        unit,
+        message: `${metric} median was not measured. Cannot check minimum ${limit}${unit}.`,
+      });
+      return;
+    }
     if (actual < limit) {
       violations.push({
         metric,
@@ -231,6 +244,8 @@ export function compareMeasurements(
   current: PerfReport,
   options: CompareOptions = {},
 ): PerfComparison {
+  assertReportMeasurements(baseline);
+  assertReportMeasurements(current);
   const envCheck = compareEnvironments(baseline.environment, current.environment);
   const scores: MetricComparison[] = [
     buildMetricComparison(
@@ -359,7 +374,40 @@ export function parseReportJson(raw: string): PerfReport {
   if (!obj.summary || !obj.environment || !Array.isArray(obj.runs) || obj.runs.length === 0) {
     throw new Error('perf-median report is missing summary, environment, or runs.');
   }
+  assertReportMeasurements(obj);
   return parsed as PerfReport;
+}
+
+const REQUIRED_METRICS = {
+  scores: ['performance'],
+  vitals: ['fcpMs', 'lcpMs', 'tbtMs', 'cls', 'speedIndexMs'],
+  transferBytes: ['total', 'script', 'stylesheet', 'font', 'image', 'media', 'document', 'other'],
+} as const;
+
+function readField(value: unknown, key: string): unknown {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return (value as Record<string, unknown>)[key];
+  }
+}
+
+function assertReportMeasurements(report: { summary?: unknown; runs?: unknown }): void {
+  for (const [group, metrics] of Object.entries(REQUIRED_METRICS)) {
+    for (const metric of metrics) {
+      const paint = metric === 'fcpMs' || metric === 'lcpMs';
+      const summary = readField(readField(report.summary, group), metric);
+      const check = (value: unknown, path: string) => {
+        if (typeof value !== 'number' || !Number.isFinite(value) || (paint && value <= 0)) {
+          throw new Error(`perf-median report ${path} must be a ${paint ? 'positive ' : ''}finite number.`);
+        }
+      };
+      check(readField(summary, 'median'), `summary.${group}.${metric}.median`);
+      if (Array.isArray(report.runs)) {
+        for (const [i, run] of report.runs.entries()) {
+          check(readField(readField(run, group), metric), `runs[${i}].${group}.${metric}`);
+        }
+      }
+    }
+  }
 }
 
 const NUMERIC_BUDGET_KEYS: readonly (keyof Omit<PerfBudget, 'schemaVersion'>)[] = [

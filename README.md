@@ -53,6 +53,8 @@ Example `perf-budget.json` (`perf-median/budget-1`):
 
 Budget keys are case-sensitive. Unknown keys cause `compare` to exit with code `1` before writing a report. For example, `maxLCPMs` produces a diagnostic suggesting `maxLcpMs`. The API also rejects unknown keys when parsing or evaluating a budget.
 
+If Lighthouse cannot measure a required vital or transfer size, `measure` stops and identifies the missing audit. Re-measure reports with missing values or zero FCP/LCP. Zero is a valid measured value for TBT, CLS, or transfer bytes. Optional Lighthouse scores may be absent from the report. A budget that sets a minimum for an unmeasured score fails and shows which metric is missing.
+
 Exit codes: `0` = passed, `1` = budget violation (or runtime error), `2` = invalid CLI arguments.
 
 ## Programmatic API (ESM & CommonJS)

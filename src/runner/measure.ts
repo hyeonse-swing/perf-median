@@ -28,20 +28,21 @@ export interface MeasureOptions {
   onProgress?: (event: { phase: 'warmup' | 'run'; index: number; total: number }) => void;
 }
 
+interface LhrAudit {
+  numericValue?: number;
+  scoreDisplayMode?: string;
+  errorMessage?: string;
+  details?: {
+    items?: Array<Record<string, unknown>>;
+  };
+}
+
 interface LhrLike {
   lighthouseVersion?: string;
   fetchTime?: string;
   environment?: { hostUserAgent?: string };
   categories?: Record<string, { score?: number | null } | undefined>;
-  audits?: Record<
-    string,
-    {
-      numericValue?: number;
-      details?: {
-        items?: Array<Record<string, unknown>>;
-      };
-    } | undefined
-  >;
+  audits?: Record<string, LhrAudit | undefined>;
 }
 
 function score100(raw: number | null | undefined): number | null {
@@ -49,9 +50,28 @@ function score100(raw: number | null | undefined): number | null {
   return roundNumber(raw * 100, 1);
 }
 
-function numericAudit(lhr: LhrLike, id: string): number {
-  const val = lhr.audits?.[id]?.numericValue;
-  return typeof val === 'number' && Number.isFinite(val) ? val : 0;
+function auditUnavailable(audit: LhrAudit | undefined): boolean {
+  return !audit || audit.scoreDisplayMode === 'error' || audit.scoreDisplayMode === 'notApplicable';
+}
+
+function numericAudit(lhr: LhrLike, id: string, decimals: number, minimumExclusive = false): number {
+  const audit = lhr.audits?.[id];
+  const raw = audit?.numericValue;
+  if (!auditUnavailable(audit) && typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    const value = roundNumber(raw, decimals);
+    if (!minimumExclusive || value > 0) return value;
+  }
+  const reason = audit?.errorMessage ?? (minimumExclusive ? 'expected a positive duration' : 'expected a finite measurement');
+  throw new Error(`Lighthouse did not measure "${id}": ${reason}.`);
+}
+
+function transferItems(audit: LhrAudit | undefined): Array<Record<string, unknown> & { transferSize: number }> | undefined {
+  const items = audit?.details?.items;
+  if (!auditUnavailable(audit) && Array.isArray(items) && items.every(item => (
+    typeof item?.transferSize === 'number' && Number.isFinite(item.transferSize) && item.transferSize >= 0
+  ))) {
+    return items as Array<Record<string, unknown> & { transferSize: number }>;
+  }
 }
 
 function extractTransferBytes(lhr: LhrLike): TransferBytes {
@@ -66,13 +86,11 @@ function extractTransferBytes(lhr: LhrLike): TransferBytes {
     other: 0,
   };
 
-  const summaryItems = lhr.audits?.['resource-summary']?.details?.items;
-  if (Array.isArray(summaryItems) && summaryItems.length > 0) {
+  const summaryItems = transferItems(lhr.audits?.['resource-summary']);
+  if (summaryItems && summaryItems.length > 0) {
     for (const item of summaryItems) {
       const resourceType = String(item.resourceType ?? '').toLowerCase();
-      const size = typeof item.transferSize === 'number' && Number.isFinite(item.transferSize)
-        ? Math.max(0, Math.round(item.transferSize))
-        : 0;
+      const size = Math.round(item.transferSize);
       if (resourceType === 'total') out.total = size;
       else if (resourceType === 'script') out.script = size;
       else if (resourceType === 'stylesheet') out.stylesheet = size;
@@ -90,22 +108,21 @@ function extractTransferBytes(lhr: LhrLike): TransferBytes {
     return out;
   }
 
-  const netItems = lhr.audits?.['network-requests']?.details?.items;
-  if (Array.isArray(netItems)) {
-    for (const item of netItems) {
-      const size = typeof item.transferSize === 'number' && Number.isFinite(item.transferSize)
-        ? Math.max(0, Math.round(item.transferSize))
-        : 0;
-      const type = String(item.resourceType ?? '').toLowerCase();
-      out.total += size;
-      if (type === 'script') out.script += size;
-      else if (type === 'stylesheet') out.stylesheet += size;
-      else if (type === 'font') out.font += size;
-      else if (type === 'image') out.image += size;
-      else if (type === 'media') out.media += size;
-      else if (type === 'document') out.document += size;
-      else out.other += size;
-    }
+  const netItems = transferItems(lhr.audits?.['network-requests']);
+  if (!netItems) {
+    throw new Error('Lighthouse did not measure transfer bytes: expected resource-summary or network-requests with measured sizes.');
+  }
+  for (const item of netItems) {
+    const size = Math.round(item.transferSize);
+    const type = String(item.resourceType ?? '').toLowerCase();
+    out.total += size;
+    if (type === 'script') out.script += size;
+    else if (type === 'stylesheet') out.stylesheet += size;
+    else if (type === 'font') out.font += size;
+    else if (type === 'image') out.image += size;
+    else if (type === 'media') out.media += size;
+    else if (type === 'document') out.document += size;
+    else out.other += size;
   }
 
   return out;
@@ -126,11 +143,11 @@ export function extractRunSampleFromLhr(lhr: LhrLike, index: number): PerfRunSam
       seo: score100(lhr.categories?.seo?.score),
     },
     vitals: {
-      fcpMs: roundNumber(numericAudit(lhr, 'first-contentful-paint'), 1),
-      lcpMs: roundNumber(numericAudit(lhr, 'largest-contentful-paint'), 1),
-      tbtMs: roundNumber(numericAudit(lhr, 'total-blocking-time'), 1),
-      cls: roundNumber(numericAudit(lhr, 'cumulative-layout-shift'), 4),
-      speedIndexMs: roundNumber(numericAudit(lhr, 'speed-index'), 1),
+      fcpMs: numericAudit(lhr, 'first-contentful-paint', 1, true),
+      lcpMs: numericAudit(lhr, 'largest-contentful-paint', 1, true),
+      tbtMs: numericAudit(lhr, 'total-blocking-time', 1),
+      cls: numericAudit(lhr, 'cumulative-layout-shift', 4),
+      speedIndexMs: numericAudit(lhr, 'speed-index', 1),
     },
     transferBytes: extractTransferBytes(lhr),
   };
@@ -297,7 +314,7 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: options.toolVersion ?? '0.1.3',
+    toolVersion: options.toolVersion ?? '0.1.4',
     measuredAt: new Date().toISOString(),
     url: targetUrl,
     path: targetPath,
