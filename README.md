@@ -4,6 +4,8 @@ Zero-server web performance median regression gate CLI and dual ESM/CJS API. Run
 
 > 한국어 문서는 [README.ko.md](https://github.com/hyeonse-swing/perf-median/blob/main/README.ko.md)를 참고하세요.
 
+![@ihyeon/perf-median HTML comparison report with median, IQR, vitals, and asset transfer breakdown](https://raw.githubusercontent.com/hyeonse-swing/perf-median/main/docs/assets/perf-diff-report.png)
+
 ## Why `@ihyeon/perf-median`?
 
 - **Noise-resistant medians + IQR:** Single Lighthouse runs fluctuate by 5–15 points due to CPU/network jitter. `@ihyeon/perf-median` executes N repeated runs (with optional warmup) and reports median, min, max, p25, p75, and IQR for every metric.

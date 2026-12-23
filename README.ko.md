@@ -4,6 +4,8 @@
 
 > English documentation: [README.md](https://github.com/hyeonse-swing/perf-median/blob/main/README.md)
 
+![@ihyeon/perf-median 중앙값·IQR·리소스 전송량 HTML 비교 리포트 미리보기](https://raw.githubusercontent.com/hyeonse-swing/perf-median/main/docs/assets/perf-diff-report.png)
+
 ## 핵심 특징
 
 - **반복 측정 중앙값 + IQR:** 단일 Lighthouse 측정의 CPU/네트워크 편차를 줄이기 위해 N회 반복 측정(선택 워밍업 포함) 후 모든 지표의 중앙값·최소·최대·IQR을 산출합니다.
