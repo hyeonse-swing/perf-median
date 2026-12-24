@@ -1,3 +1,4 @@
+import { reportError } from './core/privacy.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -74,7 +75,7 @@ function parseIntFlag(
 async function writeTextFile(outPath: string, content: string): Promise<string> {
   const abs = path.resolve(outPath);
   await mkdir(path.dirname(abs), { recursive: true });
-  await writeFile(abs, content, 'utf8');
+  await writeFile(abs, content, { encoding: 'utf8', mode: 0o600 });
   return abs;
 }
 
@@ -124,7 +125,7 @@ export async function main(
       }
       return discovery.chromePath ? 0 : 1;
     } catch (error) {
-      io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+      io.stderr(`${reportError(error)}\n`);
       return 1;
     }
   }
@@ -190,7 +191,7 @@ export async function main(
       io.stdout(jsonText);
       return 0;
     } catch (error) {
-      io.stderr(`Measurement failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      io.stderr(`Measurement failed: ${reportError(error)}\n`);
       return 1;
     }
   }
@@ -263,7 +264,7 @@ export async function main(
       }
       return comparison.passed ? 0 : 1;
     } catch (error) {
-      io.stderr(`Comparison failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      io.stderr(`Comparison failed: ${reportError(error)}\n`);
       return 1;
     }
   }

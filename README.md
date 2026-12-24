@@ -74,3 +74,9 @@ import { computeStats, evaluateBudget, renderHtmlReport } from '@ihyeon/perf-med
 ## License
 
 MIT © Hyeonse Im
+
+## Privacy and retention
+
+Measurements use the requested address. Reports, comparisons and new environment fingerprints use a path without query parameters, fragments or recognized identifier segments. Use separate baselines for different variants. Recreate any baseline whose path contained private information. Keep raw Lighthouse files and terminal history private.
+
+A redacted route uses a stable opaque comparison key to keep variants distinct. It is a pseudonym and can still link repeated visits.

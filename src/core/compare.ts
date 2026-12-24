@@ -1,3 +1,4 @@
+import { comparisonPath, reportUrl } from './privacy.js';
 import { createHash } from 'node:crypto';
 import { roundNumber } from './stats.js';
 import {
@@ -34,8 +35,10 @@ export function compareEnvironments(
   if (baseline.preset !== current.preset) {
     warnings.push(`Preset mismatch: baseline="${baseline.preset}" vs current="${current.preset}".`);
   }
-  if (baseline.path !== current.path) {
-    warnings.push(`Path mismatch: baseline="${baseline.path}" vs current="${current.path}".`);
+  const baselinePath = comparisonPath(baseline.path);
+  const currentPath = comparisonPath(current.path);
+  if (baselinePath !== currentPath) {
+    warnings.push(`Path mismatch: baseline="${baselinePath}" vs current="${currentPath}".`);
   }
   if (baseline.os !== current.os || baseline.arch !== current.arch) {
     warnings.push(
@@ -335,16 +338,16 @@ export function compareMeasurements(
     environmentWarnings: envCheck.warnings,
     baseline: {
       measuredAt: baseline.measuredAt,
-      url: baseline.url,
-      path: baseline.path,
+      url: reportUrl(baseline.url),
+      path: comparisonPath(baseline.path),
       preset: baseline.preset,
       runs: baseline.runs.length,
       fingerprint: baseline.environment.fingerprint,
     },
     current: {
       measuredAt: current.measuredAt,
-      url: current.url,
-      path: current.path,
+      url: reportUrl(current.url),
+      path: comparisonPath(current.path),
       preset: current.preset,
       runs: current.runs.length,
       fingerprint: current.environment.fingerprint,

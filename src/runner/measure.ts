@@ -1,3 +1,4 @@
+import { comparisonPath, reportUrl } from '../core/privacy.js';
 import { cpus } from 'node:os';
 import { aggregateRuns, roundNumber } from '../core/stats.js';
 import { computeEnvironmentFingerprint } from '../core/compare.js';
@@ -233,7 +234,7 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
     }
 
     const parsedTarget = new URL(targetUrl);
-    targetPath = `${parsedTarget.pathname}${parsedTarget.search}`;
+    targetPath = comparisonPath(parsedTarget.pathname + parsedTarget.search + parsedTarget.hash);
 
     const chromeLauncher = await dynamicImport<{
       launch: (opts: Record<string, unknown>) => Promise<{ port: number; kill: () => Promise<void> | void }>;
@@ -314,9 +315,9 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: options.toolVersion ?? '0.1.4',
+    toolVersion: options.toolVersion ?? '0.1.5',
     measuredAt: new Date().toISOString(),
-    url: targetUrl,
+    url: reportUrl(targetUrl),
     path: targetPath,
     preset,
     runsRequested,
