@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,14 @@ function runTsc(configFile) {
 
 await rm(join(root, 'dist'), { recursive: true, force: true });
 runTsc('tsconfig.esm.json');
-runTsc('tsconfig.cjs.json');
-await mkdir(join(root, 'dist', 'cjs'), { recursive: true });
-await writeFile(join(root, 'dist', 'cjs', 'package.json'), '{\n  "type": "commonjs"\n}\n', 'utf8');
+// NodeNext uses the nearest package.json to choose each source file's format.
+const commonJsSources = join(root, 'dist', '.cjs-src');
+const commonJsPackage = '{\n  "type": "commonjs"\n}\n';
+try {
+  await cp(join(root, 'src'), commonJsSources, { recursive: true });
+  await writeFile(join(commonJsSources, 'package.json'), commonJsPackage, 'utf8');
+  runTsc('tsconfig.cjs.json');
+  await writeFile(join(root, 'dist', 'cjs', 'package.json'), commonJsPackage, 'utf8');
+} finally {
+  await rm(commonJsSources, { recursive: true, force: true });
+}
