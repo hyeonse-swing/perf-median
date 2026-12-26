@@ -315,7 +315,7 @@ export async function measureUrl(options: MeasureOptions): Promise<PerfReport> {
 
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,
-    toolVersion: options.toolVersion ?? '0.1.6',
+    toolVersion: options.toolVersion ?? '0.1.7',
     measuredAt: new Date().toISOString(),
     url: reportUrl(targetUrl),
     path: targetPath,
